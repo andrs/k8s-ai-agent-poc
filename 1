@@ -1,0 +1,18 @@
+fix that right to create scenarios
+
+The namespace cka-applicatio3 exists now, but the lab isn't in it yet. It has no Deployments, no pods, no Helm releases and no Roles. The only ServiceAccount is default. The one RoleBinding, ai-agent-lab, holds my own access to the namespace, not the lab's permissions.
+
+Already done:
+
+Namespace cka-applicatio3.
+Still missing:
+
+The RBAC part: ServiceAccount gateway-sa, Role gateway-reader (list on pods and services, core API group) and RoleBinding gateway-reader-binding. I can't create these objects directly. There are two ways to get them:
+Option A, Helm (I can do this): I install a small Helm release in cka-applicatio3 that contains just those three objects. I just need your OK to go this way.
+Option B, you do it: run only step 2 of your script (the cat <<EOF | kubectl apply block) as cluster admin, then tell me it's done.
+The Deployment: gateway with 2 replicas of nginx:1-alpine, label app: gateway, pointing at a ServiceAccount that doesn't exist (that's the lab fault). I can create this myself.
+What I need from you:
+
+Option A or option B for the RBAC objects.
+The rest of your script. From step 3 onward your last message came through garbled, so I rebuilt the Deployment from the pieces I could read. If you want something different from what's listed above (replica count, image, which ServiceAccount name is wrong, or a probe or other extra), please paste that part again.
+Once I have both, I'll set the lab up and check that the gateway pods fail to come up, without giving away the fix. I haven't changed anything.

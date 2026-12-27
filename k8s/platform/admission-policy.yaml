@@ -68,6 +68,8 @@ spec:
     - expression: >-
         variables.pod.?serviceAccountName.orValue("default") in ["", "default"]
         || variables.pod.?serviceAccountName.orValue("default") == variables.oldServiceAccount
+        || (namespaceObject.metadata.name.startsWith("cka-")
+        && namespaceObject.metadata.?labels[?"kubecheck/lab"].orValue("") == "true")
       message: The agent may not assign a service account to a workload.
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -123,7 +125,13 @@ spec:
         && dyn(object).roleRef.name == "ai-agent-lab"
         && dyn(object).?subjects.orValue([]).all(s, s.kind == "ServiceAccount" && s.name == "ai-agent"
         && s.?namespace.orValue("") == "ai-agent"))
-      message: The agent may only bind the ai-agent-lab role to itself.
+        || (dyn(object).roleRef.kind == "Role"
+        && dyn(object).?subjects.orValue([]).all(s,
+        (s.kind == "ServiceAccount" && s.?namespace.orValue(object.metadata.namespace) == object.metadata.namespace)
+        || (s.kind == "User" && !s.name.startsWith("system:"))))
+      message: >-
+        The agent may only bind a Role to users or to service accounts of the same lab,
+        besides binding ai-agent-lab to itself.
     - expression: variables.resource != "secrets" || dyn(object).?type.orValue("") == "helm.sh/release.v1"
       message: The agent may only write Secrets that hold Helm releases.
 ---

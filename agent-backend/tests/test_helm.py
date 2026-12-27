@@ -65,3 +65,40 @@ def test_rendered_values():
         obj, = helm.render(chart, "rel", "cka-one")
     assert obj["metadata"]["name"] == "rel"
     assert obj["spec"]["template"]["spec"]["containers"][0]["image"] == "nginx:alpine"
+
+
+ROLE = """apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: gateway-reader}
+rules: [{apiGroups: [""], resources: [pods, services], verbs: [list]}]
+"""
+BINDING = """apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: gateway-reader-binding}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: gateway-reader}
+subjects: [{kind: ServiceAccount, name: gateway-sa, namespace: cka-one}]
+"""
+
+
+def apply(manifest, namespace="cka-one"):
+    return {"tool": "apply_manifest", "args": {"namespace": namespace, "manifest": manifest}}
+
+
+def test_rbac_exercise_in_a_lab(cluster):
+    account = "apiVersion: v1\nkind: ServiceAccount\nmetadata: {name: gateway-sa}"
+    plan = [apply(account), apply(ROLE), apply(BINDING)]
+    warnings, errors = check_plan(plan)
+    assert errors == [] and "binds a Role" in warnings[2][0] and cluster.writes == []
+    assert all(r["ok"] for r in execute_plan(plan, lambda r: None, lambda: False))
+    assert [w[1] for w in cluster.writes] == ["ServiceAccount", "Role", "RoleBinding"]
+
+
+@pytest.mark.parametrize("action, message", [
+    (apply(ROLE, "demo"), "only be written in cka-"),
+    (apply(BINDING.replace("gateway-reader-binding", "ai-agent-lab")), "own access"),
+    ({"tool": "delete_resource", "args": {"namespace": "cka-one", "kind": "RoleBinding", "name": "ai-agent-lab"}}, "own access"),
+    ({"tool": "delete_resource", "args": {"namespace": "demo", "kind": "ServiceAccount", "name": "x"}}, "only be written in cka-"),
+])
+def test_rbac_refused(cluster, action, message):
+    _, errors = check_plan([action])
+    assert len(errors) == 1 and message in errors[0] and cluster.writes == []

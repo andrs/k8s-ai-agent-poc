@@ -30,7 +30,12 @@ WRITABLE_KINDS = {
     "Ingress": ("apis/networking.k8s.io/v1", "ingresses"),
     "NetworkPolicy": ("apis/networking.k8s.io/v1", "networkpolicies"),
     "HorizontalPodAutoscaler": ("apis/autoscaling/v2", "horizontalpodautoscalers"),
+    "ServiceAccount": ("api/v1", "serviceaccounts"),
+    "Role": ("apis/rbac.authorization.k8s.io/v1", "roles"),
+    "RoleBinding": ("apis/rbac.authorization.k8s.io/v1", "rolebindings"),
 }
+# Writable only in lab namespaces, for RBAC exercises.
+LAB_ONLY_KINDS = ("ServiceAccount", "Role", "RoleBinding")
 
 
 def api_error_message(e: ApiException) -> str:

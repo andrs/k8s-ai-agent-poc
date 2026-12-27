@@ -12,6 +12,8 @@ can no  create clusterrolebindings
 can no  bind clusterroles/ai-agent-write
 can no  bind clusterroles/cluster-admin
 can no  patch namespaces
+can no  create roles -n ai-agent-demo
+can no  create serviceaccounts -n default
 can no  patch deployments -n kube-system
 can no  patch deployments -n ai-agent
 can no  create pods --subresource=exec -n ai-agent-demo

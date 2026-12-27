@@ -118,6 +118,7 @@ class HelmUninstall(Namespaced):
     release: str = Field(pattern=r"^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$")
 
 
+NEW_ROLE = "Not dry-run checked by the cluster: it binds a Role that this plan creates."
 NEW_NAMESPACE = "Not dry-run checked by the cluster: the namespace is created by an earlier step."
 
 
@@ -130,8 +131,21 @@ class Context:
         self.warnings: list[str] = []
 
 
+def _check_kind(kind: str, namespace: str, name: str) -> None:
+    if kind in kube.LAB_ONLY_KINDS and not is_lab_namespace(namespace):
+        raise Refused(f"{kind} can only be written in {LAB_PREFIX}* lab namespaces.")
+    if kind == "RoleBinding" and name == "ai-agent-lab":
+        raise Refused("ai-agent-lab is the agent's own access to the lab; it cannot be changed.")
+
+
+def _role_is_new(obj: dict, roles: set[str]) -> bool:
+    ref = obj.get("roleRef") or {}
+    return obj.get("kind") == "RoleBinding" and ref.get("kind") == "Role" and ref.get("name") in roles
+
+
 def _existing(ctx: Context, kind: str, namespace: str, name: str) -> dict | None:
     """The live object. None (dry run only) if an earlier action in this plan creates it."""
+    _check_kind(kind, namespace, name)
     key = (kind, namespace, name)
     if ctx.dry_run and key in ctx.created:
         ctx.warnings.append("Not dry-run checked: depends on an earlier step.")
@@ -204,12 +218,17 @@ def _apply_manifest(a: ApplyManifest, ctx: Context) -> str:
                                if k not in ("managedFields", "resourceVersion", "uid", "creationTimestamp")}}
     obj.pop("status", None)
 
+    _check_kind(kind, a.namespace, name)
     key = (kind, a.namespace, name)
     recreated = key in ctx.deleted
     old = kube.get_object(kind, a.namespace, name)
     _warn_secrets(ctx, obj, old)
     if ctx.dry_run and ("Namespace", a.namespace, a.namespace) in ctx.created:
         ctx.warnings.append(NEW_NAMESPACE)
+        ctx.created.add(key)
+        return f"{kind}/{name}: created"
+    if ctx.dry_run and _role_is_new(obj, {n for k, ns, n in ctx.created if (k, ns) == ("Role", a.namespace)}):
+        ctx.warnings.append(NEW_ROLE)  # the API server cannot check a binding to a Role that is not there yet
         ctx.created.add(key)
         return f"{kind}/{name}: created"
     if ctx.dry_run and recreated:
@@ -372,6 +391,7 @@ def _helm_install(a: HelmInstall, ctx: Context) -> str:
             kind, meta = obj.get("kind"), obj.get("metadata") or {}
             if kind not in kube.WRITABLE_KINDS or obj.get("apiVersion") != kube.WRITABLE_KINDS[kind][0].split("/", 1)[1]:
                 raise Refused(f"the chart contains {obj.get('apiVersion')} {kind}, which cannot be written.")
+            _check_kind(kind, a.namespace, meta.get("name"))
             if not meta.get("name") or meta.get("namespace", a.namespace) != a.namespace:
                 raise Refused(f"{kind} in the chart needs a name and must not set another namespace.")
         if ctx.dry_run:
@@ -380,7 +400,11 @@ def _helm_install(a: HelmInstall, ctx: Context) -> str:
             if ("Namespace", a.namespace, a.namespace) in ctx.created:
                 ctx.warnings.append(NEW_NAMESPACE)
             else:
+                roles = {o["metadata"]["name"] for o in objects if o["kind"] == "Role"}
                 for obj in objects:
+                    if _role_is_new(obj, roles):
+                        ctx.warnings.append(NEW_ROLE)
+                        continue
                     obj["metadata"]["namespace"] = a.namespace
                     kube.request("PATCH", kube.object_path(obj["kind"], a.namespace, obj["metadata"]["name"]),
                                  obj, "application/apply-patch+yaml", True,

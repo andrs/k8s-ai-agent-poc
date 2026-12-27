@@ -107,8 +107,57 @@ En total, 1,03 $ en 20 llamadas al modelo. Los dos arreglos funcionaron al prime
 |---|---|---|
 | Todo el clúster | Casi todo, incluidos logs y ConfigMaps. **No** Secrets | Etiquetas de nodos no reservadas |
 | `default` y `ai-agent-demo` | Igual | Workloads, Services, ConfigMaps, PVCs, Ingresses, NetworkPolicies y HPAs |
-| `cka-*` creados por él | Igual, más las releases de Helm | Lo anterior, más Helm. Puede crear y borrar el namespace |
+| `cka-*` de laboratorio | Igual, más las releases de Helm | Lo anterior, más Helm, ServiceAccounts, Roles y RoleBindings. Puede crear y borrar el namespace (ver 4.1) |
 | `ai-agent` | Igual | Nada: no puede modificarse a sí mismo |
+
+### 4.1 Permisos en los namespaces `cka-*` (v1.5.0)
+
+Un namespace es de laboratorio si **su nombre empieza por `cka-`** y tiene la etiqueta **`kubecheck/lab=true`**. Los permisos se los da un RoleBinding `ai-agent-lab` en ese namespace.
+
+| Recurso | Qué puede hacer el agente | Límite |
+|---|---|---|
+| Pods, Services, ConfigMaps, PVCs | Crear, modificar, borrar | |
+| Deployments, StatefulSets, DaemonSets, Jobs, CronJobs | Crear, modificar, borrar | Sin contenedores privilegiados ni acceso al nodo |
+| Ingresses, NetworkPolicies, HPAs | Crear, modificar, borrar | |
+| ServiceAccounts | Crear, modificar, borrar | |
+| Roles | Crear, modificar, borrar | Solo con permisos que el agente ya tiene ahí |
+| RoleBindings | Crear, modificar, borrar | Solo hacia un Role (ver abajo). No puede tocar `ai-agent-lab` con sus herramientas |
+| Secrets | Leer, crear, modificar, borrar (RBAC) | Solo puede **crear o modificar** los de releases de Helm |
+| Workloads con `serviceAccountName` | Permitido, aunque la cuenta no exista | Solo en laboratorios |
+
+**A quién puede vincular un Role:** a ServiceAccounts del mismo laboratorio o a usuarios cuyo nombre no empiece por `system:`. No a grupos, ni a cuentas de otro namespace, ni mediante un ClusterRole. La única excepción es `ai-agent-lab`, que el agente se asigna a sí mismo.
+
+**Dónde está definido**
+
+| Qué | Fichero |
+|---|---|
+| Permisos (`ai-agent-lab`, `ai-agent-lab-setup`) | `k8s/manifests/rbac.yaml` |
+| Límites (`ai-agent-labs`, `ai-agent-guardrails`) | `k8s/platform/admission-policy.yaml` |
+| Comprobaciones en el código | `agent-backend/app/tools/guards.py`, `write.py`, `kube.py` |
+
+**Dar permisos a un namespace que ya existe**
+
+Lo normal es que el agente cree el namespace. Para uno creado a mano, ejecuta como administrador, cambiando el nombre:
+
+```bash
+NS=cka-ejemplo
+kubectl label namespace "$NS" kubecheck/lab=true pod-security.kubernetes.io/enforce=baseline
+kubectl -n "$NS" create rolebinding ai-agent-lab \
+  --clusterrole=ai-agent-lab --serviceaccount=ai-agent:ai-agent
+kubectl auth can-i create roles -n "$NS" \
+  --as=system:serviceaccount:ai-agent:ai-agent      # debe responder: yes
+```
+
+> ⚠️ Con esa etiqueta, el agente **puede borrar el namespace entero** (con tu aprobación), y `teardown.sh` lo borra. No la pongas en un namespace con contenido que quieras conservar.
+
+**Quitar los permisos**
+
+```bash
+kubectl -n "$NS" delete rolebinding ai-agent-lab
+kubectl label namespace "$NS" kubecheck/lab-
+```
+
+> 🔐 Un workload del laboratorio puede usar una cuenta con los permisos que tenga vinculados. Si vinculas a mano un Role o ClusterRole amplio en un laboratorio, el agente podría usarlo a través de un workload.
 
 ## 5. Capas de seguridad
 
@@ -122,7 +171,7 @@ En total, 1,03 $ en 20 llamadas al modelo. Los dos arreglos funcionaron al prime
 | Políticas de red | Que otros pods usen la interfaz, la API o la base de datos | No |
 | Censura de credenciales | Que algunas credenciales lleguen al modelo | No, pero **no es completa** |
 
-`scripts/security-test.sh` comprueba 31 de estos límites contra el clúster.
+`scripts/security-test.sh` comprueba 33 de estos límites contra el clúster.
 
 ## 6. Puntos fuertes
 

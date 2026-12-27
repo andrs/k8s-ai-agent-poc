@@ -6,7 +6,7 @@
 
 ![Kubernetes](https://img.shields.io/badge/Kubernetes-1.35-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.116-009688?style=for-the-badge&logo=fastapi&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.169-009688?style=for-the-badge&logo=fastapi&logoColor=white)
 ![LangGraph](https://img.shields.io/badge/LangGraph-1.3-1C3C3C?style=for-the-badge)
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
 <br>
@@ -207,7 +207,7 @@ kubectl -n ai-agent rollout restart deploy/ai-agent-backend
 
 ### 🎓 Practice labs
 
-The agent can create `cka-*` namespaces and install Helm releases in them, always after your approval. For example: *"Set up a CKA lab with four Helm releases in different namespaces, one of them using kodekloud/click-counter:latest."* Ask it to delete the lab when you finish.
+The agent can create `cka-*` namespaces and install Helm releases in them, always after your approval. Inside them it can also create ServiceAccounts, Roles and RoleBindings for RBAC exercises, limited to permissions it holds itself. For example: *"Set up a CKA lab with four Helm releases in different namespaces, one of them using kodekloud/click-counter:latest."* Ask it to delete the lab when you finish.
 
 ### 🗝️ Credentials
 

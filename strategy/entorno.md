@@ -134,6 +134,9 @@ No los crean los scripts, sino el agente, cuando apruebas su plan:
 | Namespace `cka-*` | Con la etiqueta `kubecheck/lab=true` |
 | RoleBinding `ai-agent-lab` | Permisos del agente, solo en ese namespace |
 | Release de Helm | Sus objetos y un Secret `sh.helm.release.v1.*` por revisión |
+| Ejercicios de RBAC | ServiceAccounts, Roles y RoleBindings, si el escenario los pide |
+
+Qué permisos tiene el agente ahí, y cómo darlos a un namespace que ya existe: [arquitectura.md](arquitectura.md), sección 4.1.
 
 ```bash
 kubectl get ns -l kubecheck/lab=true      # ver los laboratorios
