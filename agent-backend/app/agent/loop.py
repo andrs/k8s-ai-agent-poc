@@ -25,8 +25,9 @@ class Cancelled(AgentError):
 class Run:
     """Progress reporting and cancellation for one background run."""
     def __init__(self, step: Callable[[str], None] = lambda text: None,
-                 cancelled: Callable[[], bool] = lambda: False):
-        self.step, self.cancelled = step, cancelled
+                 cancelled: Callable[[], bool] = lambda: False,
+                 answer: Callable[..., None] = lambda *args: None):
+        self.step, self.cancelled, self.answer = step, cancelled, answer
 
     def check(self) -> None:
         if self.cancelled():
@@ -65,10 +66,12 @@ def _result(call: dict, text: str, ok: bool = True) -> dict:
 
 
 def run_loop(role: str, system: str, prompt: str, submit_name: str, submit_model: type[BaseModel],
-             run: Run, validate: Callable[[BaseModel], str | None] = lambda value: None) -> BaseModel:
+             run: Run, validate: Callable[[BaseModel], str | None] = lambda value: None,
+             evidence: list[str] | None = None) -> BaseModel:
     """Let the model investigate with read tools until it calls the submit tool with valid input.
 
-    `validate` returns an error for the model to correct, or None to accept."""
+    `validate` returns an error for the model to correct, or None to accept. What the tools returned
+    is added to `evidence`."""
     specs = [*READ_SPECS, _spec(submit_name, " ".join(submit_model.__doc__.split()), submit_model.model_json_schema())]
     messages = [{"role": "user", "content": [{"text": prompt}]}]
 
@@ -93,6 +96,8 @@ def run_loop(role: str, system: str, prompt: str, submit_name: str, submit_model
             run.step(_describe(call))
         with ThreadPoolExecutor(max_workers=4) as pool:
             outputs = dict(zip((c["toolUseId"] for c in reads), pool.map(_read, reads)))
+        if evidence is not None:
+            evidence.extend(f"{_describe(c)}\n{outputs[c['toolUseId']][0]}" for c in reads)
 
         content = []
         for call in calls:

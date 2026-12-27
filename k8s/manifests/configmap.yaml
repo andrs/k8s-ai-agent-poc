@@ -12,4 +12,6 @@ data:
   MODEL_PRICE_CACHE_WRITE_PER_1M: "5.50"
   WRITABLE_NAMESPACES: default,ai-agent-demo
   MAX_REMEDIATION_ATTEMPTS: "3"
+  GRADE_RESPONSES: "true"       # score each answer against its evidence (one extra model call)
+  LOG_BEDROCK_CALLS: "true"     # log every prompt and reply; they contain cluster data
   LOG_LEVEL: INFO

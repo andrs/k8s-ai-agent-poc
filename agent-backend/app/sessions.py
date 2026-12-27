@@ -7,8 +7,9 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from .agent import MAX_ATTEMPTS, compiled_graph
+from .agent import MAX_ATTEMPTS, compiled_graph, judge
 from .agent.loop import AgentError, Run
+from .infra import bedrock
 from .infra.conversation_store import ConversationStore
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,7 @@ class Sessions:
         self._graph = graph
         self._store = store or ConversationStore()
         self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="agent")
+        self._grader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="grader")
         self._lock = threading.Lock()
         self._activity: OrderedDict[str, Activity] = OrderedDict()
 
@@ -106,9 +108,16 @@ class Sessions:
         def step(text: str) -> None:
             activity.steps.append({"at": round(time.monotonic() - started, 1), "text": text})
 
+        def answer(kind: str, request: str, response: str, evidence: list, goal_achieved: bool | None = None) -> None:
+            row = self._store.record_response(session_id, kind, request, response, len(evidence), goal_achieved)
+            if row is not None and judge.enabled():  # in the background: the user does not wait for the score
+                self._grader.submit(self._grade, session_id, row, request, response, list(evidence))
+
         error = None
+        bedrock.session_id.set(session_id)
         try:
-            self._graph.invoke(graph_input, self._config(session_id), context=Run(step, activity.cancel.is_set))
+            self._graph.invoke(graph_input, self._config(session_id),
+                               context=Run(step, activity.cancel.is_set, answer))
         except AgentError as e:
             error = str(e)
         except Exception as e:
@@ -119,6 +128,15 @@ class Sessions:
             view = self._view(session_id)
         if view["status"] not in ("awaiting_issue_selection", "awaiting_retry", "error"):
             self._remember(view)
+
+    def _grade(self, session_id: str, row: int, request: str, response: str, evidence: list) -> None:
+        bedrock.session_id.set(session_id)
+        try:
+            score, claims, note = judge.grade(request, response, evidence)
+        except Exception as e:
+            logger.exception("could not score response %s", row)
+            score, claims, note = None, [], f"Not scored: {type(e).__name__}."
+        self._store.record_grade(row, score, claims, note)
 
     def _remember(self, view: dict) -> None:
         text = view["diagnostic_report"]

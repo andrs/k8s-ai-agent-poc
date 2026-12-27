@@ -72,7 +72,9 @@ Your step: DIAGNOSE.
     prompt = f"<request>\n{state['user_request']}\n</request>"
     if state.get("history"):
         prompt = f"<earlier_requests>\n{state['history']}\n</earlier_requests>\n\n{prompt}"
-    result = run_loop("diagnosis", system, prompt, "submit_diagnosis", Diagnosis, run)
+    evidence: list[str] = []
+    result = run_loop("diagnosis", system, prompt, "submit_diagnosis", Diagnosis, run, evidence=evidence)
+    run.answer("diagnosis", state["user_request"], result.report, evidence)
     return {"diagnostic_report": result.report, "remediation_needed": result.remediation_needed,
             "issues": result.issues if result.remediation_needed else []}
 
@@ -137,6 +139,7 @@ def apply_node(state: AgentState, run: Run) -> dict:
 @_node("verify_remediation")
 def verify_node(state: AgentState, run: Run) -> dict:
     results = state["results"]
+    evidence: list[str] = []
     if not any(r["ok"] for r in results):
         verdict = Verdict(goal_achieved=False, findings="The fix was not applied: " + " ".join(r["message"] for r in results))
     else:
@@ -153,7 +156,10 @@ Your step: VERIFY. A fix was just applied. Check independently whether the ORIGI
 - For permission problems, use check_permission."""
         prompt = (f"{_context(state)}\n\n<applied_plan>\n{json.dumps(state['plan'], indent=1)}\n</applied_plan>\n\n"
                   f"<results>\n{json.dumps(results, indent=1)}\n</results>")
-        verdict = run_loop("verification", system, prompt, "submit_verdict", Verdict, run)
+        verdict = run_loop("verification", system, prompt, "submit_verdict", Verdict, run, evidence=evidence)
+        if evidence:  # the results of the actions are evidence too
+            evidence.insert(0, f"Results of the applied actions: {json.dumps(results)}")
+    run.answer("verification", state["user_request"], verdict.findings, evidence, verdict.goal_achieved)
     attempts = [*(state.get("attempts") or []), {
         "plan": state["plan"], "results": results,
         "verification": verdict.findings, "goal_achieved": verdict.goal_achieved}]

@@ -5,7 +5,7 @@
 
 ## 1. Para qué sirve
 
-Es la **memoria del agente**. Guarda dos cosas:
+Es la **memoria del agente**. Guarda dos memorias y, desde la v1.3.0, un registro de respuestas (ver 4.2):
 
 | Memoria | Para qué | Quién la escribe | Alcance |
 |---|---|---|---|
@@ -75,6 +75,47 @@ Sin `DATABASE_URL`, todo se guarda en memoria. Se usa así en los tests.
 ```
 
 El historial guarda como máximo 1.500 caracteres de la petición y 1.500 de la respuesta. La respuesta incluye diagnóstico, plan, acciones aplicadas y verificación. No se escribe si la sesión acaba en error o espera a que elijas problemas o reintentes.
+
+### 4.2 Respuestas y grado de respaldo (`agent_responses`, v1.3.0)
+
+Una fila por cada diagnóstico y cada verificación, con la respuesta completa.
+
+| Columna | Contenido |
+|---|---|
+| `session_id`, `created_at` | Sesión y momento |
+| `kind` | `diagnosis` o `verification` |
+| `request`, `response` | Petición y respuesta, con las credenciales censuradas |
+| `reads` | Número de evidencias usadas |
+| `goal_achieved` | Solo en verificaciones: si el arreglo funcionó |
+| `score` | 0 a 100: porcentaje de afirmaciones respaldadas por la evidencia |
+| `claims` | Cada afirmación con `supported`, `unsupported` o `contradicted` |
+| `note` | Por qué no hay puntuación, o avisos |
+
+> ⚠️ **`score` no es un grado de verdad.** Indica cuánto de la respuesta se apoya en lo que el agente leyó. Lo decide otro modelo, que puede equivocarse, y no detecta lo que el agente no llegó a leer.
+
+La puntuación se calcula en segundo plano, con **una llamada más al modelo por respuesta**, así que aumenta el coste. Se desactiva con `GRADE_RESPONSES: "false"` en `configmap.yaml`. `score` queda vacío si no hubo lecturas, si falla la evaluación o si la respuesta es anterior a este registro.
+
+```sql
+-- Últimas respuestas
+SELECT created_at, kind, score, goal_achieved, left(request, 50), left(response, 80)
+FROM agent_responses ORDER BY created_at DESC LIMIT 10;
+
+-- Respuestas poco respaldadas, con las afirmaciones dudosas
+SELECT r.id, r.score, c->>'verdict' AS veredicto, c->>'claim' AS afirmacion
+FROM agent_responses r, jsonb_array_elements(r.claims) c
+WHERE r.score < 80 AND c->>'verdict' <> 'supported' ORDER BY r.score;
+
+-- Media por tipo
+SELECT kind, count(score) AS evaluadas, round(avg(score)) AS media FROM agent_responses GROUP BY kind;
+```
+
+Para copiar las respuestas anteriores (sin puntuación):
+
+```bash
+kubectl -n ai-agent exec deploy/ai-agent-backend -- python -m app.backfill_responses
+```
+
+El borrado de 6.4 no incluye esta tabla: añade `DELETE FROM agent_responses WHERE session_id IN (SELECT thread_id FROM old);`.
 
 ## 5. Tamaño actual
 

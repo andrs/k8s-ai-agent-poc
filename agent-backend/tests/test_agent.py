@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main
-from app.agent import loop, nodes
+from app.agent import judge, loop, nodes
 from app.sessions import Sessions
 
 IDS = itertools.count()
@@ -199,3 +199,30 @@ def test_restart_keeps_pending_plans_but_never_resumes_a_write(api, model, clust
 def test_unknown_session(api):
     assert api.get("/api/sessions/nope").status_code == 404
     assert api.post("/api/retry", json={"session_id": "nope", "retry": True}).status_code == 404
+
+
+def test_answers_are_saved_with_their_score(api, model, monkeypatch):
+    claims = [{"claim": "a", "verdict": "supported"}, {"claim": "b", "verdict": "unsupported"}]
+    monkeypatch.setenv("GRADE_RESPONSES", "true")
+    monkeypatch.setattr(judge, "converse", lambda *a: {"stopReason": "tool_use", "output": {"message": {"content": [
+        {"toolUse": {"toolUseId": "g", "name": "submit_claims", "input": {"claims": claims}}}]}}})
+    model.script = [("list_nodes", {}), ("submit_diagnosis", {"report": "password=hunter22", "remediation_needed": False})]
+    ask(api)
+    main.sessions._grader.shutdown(wait=True)
+    row, = main.sessions._store.responses
+    assert (row["kind"], row["score"], row["reads"]) == ("diagnosis", 50, 1)
+    assert "hunter22" not in row["response"] and row["claims"] == claims
+
+
+def test_answer_without_reads_is_not_scored():
+    assert judge.grade("q", "a", [])[0] is None
+
+
+def test_failing_judge_does_not_break_the_session(api, model, monkeypatch):
+    monkeypatch.setenv("GRADE_RESPONSES", "true")
+    monkeypatch.setattr(judge, "converse", lambda *a: 1 / 0)
+    model.script = [("list_nodes", {}), ("submit_diagnosis", {"report": "ok", "remediation_needed": False})]
+    assert ask(api)["status"] == "done"
+    main.sessions._grader.shutdown(wait=True)
+    row, = main.sessions._store.responses
+    assert row["score"] is None and "ZeroDivisionError" in row["note"]

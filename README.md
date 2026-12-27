@@ -199,6 +199,8 @@ kubectl -n ai-agent rollout restart deploy/ai-agent-backend
 | `WRITABLE_NAMESPACES` | `default,ai-agent-demo` | Where the agent may make changes |
 | `MAX_REMEDIATION_ATTEMPTS` | `3` | Fix attempts per request |
 | `MODEL_PRICE_*_PER_1M` | eu-west-1 prices | Used for the cost estimate |
+| `GRADE_RESPONSES` | `true` | Save a score for how well each answer is backed by evidence |
+| `LOG_BEDROCK_CALLS` | `true` | Log every prompt and reply sent to Bedrock. Contains cluster data |
 | `LOG_LEVEL` | `INFO` | Backend log detail |
 
 > 🔑 **Allowing another namespace takes two changes:** add it to `WRITABLE_NAMESPACES`, and copy a `RoleBinding` for it in `k8s/manifests/rbac.yaml`.

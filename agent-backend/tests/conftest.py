@@ -3,7 +3,7 @@ import os
 import re
 
 os.environ.update(AWS_REGION="eu-west-1", MODEL_ID="test-model", WRITABLE_NAMESPACES="default,demo",
-                  AWS_ACCESS_KEY_ID="test", AWS_SECRET_ACCESS_KEY="test")
+                  GRADE_RESPONSES="false", AWS_ACCESS_KEY_ID="test", AWS_SECRET_ACCESS_KEY="test")
 
 import pytest
 from kubernetes.client.rest import ApiException
