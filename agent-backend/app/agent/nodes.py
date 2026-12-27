@@ -2,8 +2,8 @@ import json
 import time
 import uuid
 
-from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END
+from langgraph.runtime import Runtime
 from pydantic import BaseModel, Field
 
 from ..infra.metrics import GRAPH_NODE_SECONDS, REMEDIATION_OUTCOMES
@@ -51,10 +51,9 @@ class Verdict(BaseModel):
 
 def _node(name: str):
     def decorator(func):
-        def wrapper(state: AgentState, config: RunnableConfig) -> dict:
-            run = config["configurable"].get("run") or Run()
+        def wrapper(state: AgentState, runtime: Runtime[Run]) -> dict:
             with GRAPH_NODE_SECONDS.labels(node=name).time():
-                return func(state, run)
+                return func(state, runtime.context or Run())
         return wrapper
     return decorator
 

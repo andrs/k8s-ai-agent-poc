@@ -42,8 +42,8 @@ class Sessions:
 
     # --- reading ---
 
-    def _config(self, session_id: str, run: Run | None = None) -> dict:
-        return {"configurable": {"thread_id": session_id, **({"run": run} if run else {})}}
+    def _config(self, session_id: str) -> dict:
+        return {"configurable": {"thread_id": session_id}}
 
     def view(self, session_id: str) -> dict:
         with self._lock:
@@ -108,7 +108,7 @@ class Sessions:
 
         error = None
         try:
-            self._graph.invoke(graph_input, self._config(session_id, Run(step, activity.cancel.is_set)))
+            self._graph.invoke(graph_input, self._config(session_id), context=Run(step, activity.cancel.is_set))
         except AgentError as e:
             error = str(e)
         except Exception as e:

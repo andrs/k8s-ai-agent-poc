@@ -1,13 +1,14 @@
 from langgraph.graph import END, StateGraph
 
 from ..infra.checkpointer import build_checkpointer
+from .loop import Run
 from .nodes import (
     apply_node, diagnose_node, propose_node, route_after_diagnose, route_after_verify,
     select_issues_node, verify_node,
 )
 from .state import AgentState
 
-workflow = StateGraph(AgentState)
+workflow = StateGraph(AgentState, context_schema=Run)
 workflow.add_node("diagnose", diagnose_node)
 workflow.add_node("select_issues", select_issues_node)
 workflow.add_node("propose_remediation", propose_node)

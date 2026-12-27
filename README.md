@@ -7,13 +7,14 @@
 ![Kubernetes](https://img.shields.io/badge/Kubernetes-1.35-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.116-009688?style=for-the-badge&logo=fastapi&logoColor=white)
-![LangGraph](https://img.shields.io/badge/LangGraph-0.6-1C3C3C?style=for-the-badge)
+![LangGraph](https://img.shields.io/badge/LangGraph-1.3-1C3C3C?style=for-the-badge)
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
 <br>
 ![Amazon Bedrock](https://img.shields.io/badge/Amazon_Bedrock-eu--west--1-FF9900?style=for-the-badge)
 ![Claude](https://img.shields.io/badge/Claude-Opus_5.5-D97757?style=for-the-badge)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
 ![Cilium](https://img.shields.io/badge/Cilium-1.20-F8C517?style=for-the-badge&logo=cilium&logoColor=black)
+![License](https://img.shields.io/badge/License-All_rights_reserved-B3261E?style=for-the-badge)
 
 **Describe a problem in plain English. Get the root cause and an exact fix.<br>Nothing changes until you approve it.**
 
@@ -312,4 +313,18 @@ It lists what will be deleted and asks first. The networking repairs stay in pla
 
 ## 📄 License
 
-This repository has no license file yet.
+🔒 **Closed license. All rights reserved.**
+
+You may read this code, but you may not copy, modify, distribute or use it commercially without written permission from the author.
+
+Third-party components are not covered by this notice. They remain under the terms of their respective owners.
+
+---
+
+<div align="center">
+
+### ⭐ Is this project useful to you?
+
+**Give it a star!** It helps other people find it and keeps the project going. 💙
+
+</div>

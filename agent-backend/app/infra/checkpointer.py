@@ -1,15 +1,15 @@
 import logging
 import os
 
-from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.memory import InMemorySaver
 
 logger = logging.getLogger(__name__)
 
 def build_checkpointer():
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
-        logger.warning("DATABASE_URL not set - using in-process MemorySaver (state lost on restart, not shared across replicas).")
-        return MemorySaver()
+        logger.warning("DATABASE_URL not set - using in-process InMemorySaver (state lost on restart, not shared across replicas).")
+        return InMemorySaver()
 
     from langgraph.checkpoint.postgres import PostgresSaver
     from psycopg.rows import dict_row
