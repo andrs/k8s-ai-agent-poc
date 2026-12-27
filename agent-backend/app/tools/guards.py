@@ -1,8 +1,14 @@
 """Rules RBAC cannot express. RBAC and the admission policy remain the hard boundary."""
 import os
+import re
 
 AGENT_NAMESPACE = os.getenv("AGENT_NAMESPACE", "ai-agent")
 WRITABLE_NAMESPACES = [n.strip() for n in os.getenv("WRITABLE_NAMESPACES", "default").split(",") if n.strip()]
+
+# Namespaces the agent creates for exercises, where it may also use Helm. The prefix and label must
+# match k8s/platform/admission-policy.yaml.
+LAB_PREFIX = "cka-"
+LAB_LABEL = "kubecheck/lab"
 
 
 class Refused(Exception):
@@ -19,9 +25,15 @@ SPEC_BAKED_REASONS = {
 }
 
 
+def is_lab_namespace(namespace: str) -> bool:
+    return bool(re.fullmatch(LAB_PREFIX + r"[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?", namespace))
+
+
 def check_namespace(namespace: str) -> None:
+    if is_lab_namespace(namespace):
+        return
     if namespace not in WRITABLE_NAMESPACES or namespace == AGENT_NAMESPACE:
-        raise Refused(f"the agent may only change resources in: {', '.join(WRITABLE_NAMESPACES)}. "
+        raise Refused(f"the agent may only change resources in: {', '.join(WRITABLE_NAMESPACES)} and {LAB_PREFIX}* lab namespaces. "
                       f"'{namespace}' is read-only, so a human must make this change.")
 
 

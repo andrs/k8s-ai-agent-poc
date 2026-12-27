@@ -77,3 +77,60 @@ metadata:
 spec:
   policyName: ai-agent-guardrails
   validationActions: ["Deny"]
+---
+# Keeps the agent's lab permissions (ai-agent-lab-setup in rbac.yaml) inside lab namespaces.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: ai-agent-labs
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["namespaces"]
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["secrets"]
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["rolebindings"]
+  matchConditions:
+    - name: only-the-agent
+      expression: request.userInfo.username == "system:serviceaccount:ai-agent:ai-agent"
+  variables:
+    - name: resource
+      expression: request.resource.resource
+    - name: target
+      expression: >-
+        variables.resource != "namespaces" ? dyn(namespaceObject) :
+        request.operation == "DELETE" ? dyn(oldObject) : dyn(object)
+  validations:
+    - expression: >-
+        variables.target.metadata.name.startsWith("cka-")
+        && variables.target.metadata.?labels[?"kubecheck/lab"].orValue("") == "true"
+      message: The agent may only do this in cka-* namespaces labelled kubecheck/lab=true.
+    - expression: >-
+        variables.resource != "namespaces" || request.operation == "DELETE"
+        || variables.target.metadata.?labels[?"pod-security.kubernetes.io/enforce"].orValue("") == "baseline"
+      message: Lab namespaces must enforce the baseline Pod Security Standard.
+    - expression: >-
+        variables.resource != "rolebindings" || (dyn(object).roleRef.kind == "ClusterRole"
+        && dyn(object).roleRef.name == "ai-agent-lab"
+        && dyn(object).?subjects.orValue([]).all(s, s.kind == "ServiceAccount" && s.name == "ai-agent"
+        && s.?namespace.orValue("") == "ai-agent"))
+      message: The agent may only bind the ai-agent-lab role to itself.
+    - expression: variables.resource != "secrets" || dyn(object).?type.orValue("") == "helm.sh/release.v1"
+      message: The agent may only write Secrets that hold Helm releases.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: ai-agent-labs
+spec:
+  policyName: ai-agent-labs
+  validationActions: ["Deny"]

@@ -40,7 +40,7 @@ KubeCheck investigates your cluster the way an engineer would: it reads pod stat
 - ✋ **Real approval:** one approval runs one plan, once. Every retry asks again.
 - ✅ **Independent verification:** the agent re-reads the live objects before it reports success.
 - 💬 **Steerable:** reject a fix, or tell the agent what to do instead.
-- 🛡️ **Least privilege:** it can't read Secrets, and it writes only in namespaces you allow.
+- 🛡️ **Least privilege:** it writes only in namespaces you allow, and can use Secrets only in the `cka-*` lab namespaces it creates.
 - 💾 **Durable sessions:** pending plans survive page reloads and backend restarts.
 - 💰 **Visible cost:** token use and estimated spend are shown in the UI.
 
@@ -203,6 +203,10 @@ kubectl -n ai-agent rollout restart deploy/ai-agent-backend
 
 > 🔑 **Allowing another namespace takes two changes:** add it to `WRITABLE_NAMESPACES`, and copy a `RoleBinding` for it in `k8s/manifests/rbac.yaml`.
 
+### 🎓 Practice labs
+
+The agent can create `cka-*` namespaces and install Helm releases in them, always after your approval. For example: *"Set up a CKA lab with four Helm releases in different namespaces, one of them using kodekloud/click-counter:latest."* Ask it to delete the lab when you finish.
+
 ### 🗝️ Credentials
 
 You don't need to enter any passwords or API keys.
@@ -261,8 +265,8 @@ print(session["diagnostic_report"])
 | Layer | What it does |
 |---|---|
 | ✋ **Approval** | The workflow always stops before a write. This can't be switched off in the configuration. |
-| 👮 **RBAC** | No access to Secrets and no RBAC changes. Writes only in allowed namespaces, plus node labels. |
-| 🚧 **Admission policy** | Blocks privileged containers, host access and service account changes by the agent. |
+| 👮 **RBAC** | Writes only in allowed namespaces, plus node labels. No access to Secrets outside lab namespaces. |
+| 🚧 **Admission policy** | Blocks privileged containers, host access and service account changes by the agent. Limits namespace creation, role bindings and Helm Secrets to labelled `cka-*` namespaces. |
 | 🌐 **Network policy** | Other pods can't reach the UI, API or database. |
 | 🕵️ **Redaction** | Common credential patterns are removed before data goes to the model. |
 

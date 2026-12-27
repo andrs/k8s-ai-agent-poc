@@ -32,6 +32,54 @@ metadata: {name: ai-agent-read}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ai-agent-read}
 subjects: [{kind: ServiceAccount, name: ai-agent, namespace: ai-agent}]
 ---
+# Lets the agent set up practice labs. The ai-agent-labs admission policy limits all of this to
+# namespaces named cka-* that carry the kubecheck/lab label.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: ai-agent-lab-setup}
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [create, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [create]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [ai-agent-lab]
+    verbs: [bind]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: ai-agent-lab-setup}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ai-agent-lab-setup}
+subjects: [{kind: ServiceAccount, name: ai-agent, namespace: ai-agent}]
+---
+# What the agent gets inside each lab namespace: ai-agent-write plus Secrets, where Helm stores
+# releases. The agent creates the RoleBinding itself, so nothing binds this role here.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: ai-agent-lab}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [pods, services, configmaps, persistentvolumeclaims]
+    verbs: [create, patch, delete]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [create, patch, delete]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [create, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, networkpolicies]
+    verbs: [create, patch, delete]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [create, patch, delete]
+---
 # Write access, granted per namespace by the RoleBindings below. Keep in step with
 # WRITABLE_KINDS in agent-backend/app/tools/kube.py.
 apiVersion: rbac.authorization.k8s.io/v1

@@ -8,6 +8,7 @@ import copy
 import datetime
 import json
 import logging
+import tempfile
 import time
 from typing import Any, Callable, Literal, Optional
 
@@ -15,8 +16,9 @@ import yaml
 from kubernetes.client.rest import ApiException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import kube
-from .guards import Refused, check_namespace, is_standalone, restart_would_not_help, secret_refs
+from . import helm, kube
+from .guards import (LAB_LABEL, LAB_PREFIX, Refused, check_namespace, is_lab_namespace, is_standalone,
+                     restart_would_not_help, secret_refs)
 
 logger = logging.getLogger(__name__)
 Workload = Literal["Deployment", "StatefulSet", "DaemonSet"]
@@ -84,6 +86,39 @@ class LabelNode(Args):
     """Add or change node labels; null removes one. kubernetes.io and k8s.io keys are not allowed."""
     node: str
     labels: dict[str, Optional[str]] = Field(min_length=1)
+
+
+class CreateLabNamespace(Args):
+    """Create a namespace for an exercise and give the agent write and Helm access in it. The name
+    must start with cka-. Put this before the actions that use the namespace."""
+    name: str
+
+
+class DeleteLabNamespace(Args):
+    """Delete a lab namespace the agent created, with everything in it, including Helm releases.
+    Only when the user asked to remove or reset the lab."""
+    name: str
+
+
+class HelmInstall(Namespaced):
+    """Install a Helm release, or upgrade it if it exists (helm upgrade --install), from a chart written
+    here. Lab namespaces only. templates maps file names (deployment.yaml) to manifests, which may use
+    {{ .Values.x }}, {{ .Release.Name }} and {{ .Chart.Name }}, optionally with '| quote', but no other
+    template syntax. Only kinds apply_manifest accepts; leave metadata.namespace out."""
+    release: str = Field(pattern=r"^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$")
+    chart_name: str = Field(pattern=r"^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$")
+    chart_version: str = Field(default="0.1.0", pattern=r"^\d+\.\d+\.\d+$")
+    app_version: str = "1.0.0"
+    templates: dict[str, str] = Field(min_length=1)
+    values: dict[str, Any] = Field(default_factory=dict)
+
+
+class HelmUninstall(Namespaced):
+    """Uninstall a Helm release. Lab namespaces only, and only when the user asked for it."""
+    release: str = Field(pattern=r"^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$")
+
+
+NEW_NAMESPACE = "Not dry-run checked by the cluster: the namespace is created by an earlier step."
 
 
 class Context:
@@ -173,11 +208,15 @@ def _apply_manifest(a: ApplyManifest, ctx: Context) -> str:
     recreated = key in ctx.deleted
     old = kube.get_object(kind, a.namespace, name)
     _warn_secrets(ctx, obj, old)
+    if ctx.dry_run and ("Namespace", a.namespace, a.namespace) in ctx.created:
+        ctx.warnings.append(NEW_NAMESPACE)
+        ctx.created.add(key)
+        return f"{kind}/{name}: created"
     if ctx.dry_run and recreated:
         # The old object still exists during the check, so validate the new one under another name.
         obj = copy.deepcopy(obj)
         name = obj["metadata"]["name"] = f"{name[:50].rstrip('-.')}-dryrun"
-    kube.request("PATCH", kube.object_path(kind, a.namespace, name), json.dumps(obj),
+    kube.request("PATCH", kube.object_path(kind, a.namespace, name), obj,
                  "application/apply-patch+yaml", ctx.dry_run,
                  {"fieldManager": kube.FIELD_MANAGER, "force": "true"})
     ctx.deleted.discard(key)
@@ -252,6 +291,117 @@ def _label_node(a: LabelNode, ctx: Context) -> str:
     return f"Node/{a.node}: labels set {json.dumps(a.labels)}"
 
 
+def _live_namespace(name: str) -> dict | None:
+    try:
+        return kube.request("GET", f"api/v1/namespaces/{name}")
+    except ApiException as e:
+        if e.status == 404:
+            return None
+        raise
+
+
+def _check_lab(name: str) -> None:
+    if not is_lab_namespace(name):
+        raise Refused(f"'{name}' is not a lab namespace; the name must start with {LAB_PREFIX}.")
+
+
+def _check_labelled(name: str, namespace: dict) -> None:
+    if (namespace["metadata"].get("labels") or {}).get(LAB_LABEL) != "true":
+        raise Refused(f"namespace '{name}' was not created by the agent.")
+
+
+def _create_lab_namespace(a: CreateLabNamespace, ctx: Context) -> str:
+    _check_lab(a.name)
+    key = ("Namespace", a.name, a.name)
+    live = None if key in ctx.deleted else _live_namespace(a.name)
+    if live is not None:
+        _check_labelled(a.name, live)  # then only make sure the RoleBinding exists
+    elif not (ctx.dry_run and key in ctx.deleted):
+        kube.request("POST", "api/v1/namespaces", {
+            "apiVersion": "v1", "kind": "Namespace", "metadata": {"name": a.name, "labels": {
+                LAB_LABEL: "true", "pod-security.kubernetes.io/enforce": "baseline"}}}, dry_run=ctx.dry_run)
+    if live is None:
+        ctx.created.add(key)
+    ctx.deleted.discard(key)
+    if ctx.dry_run:
+        return f"Namespace/{a.name}: created"
+    try:
+        kube.request("POST", f"apis/rbac.authorization.k8s.io/v1/namespaces/{a.name}/rolebindings", {
+            "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
+            "metadata": {"name": "ai-agent-lab"},
+            "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "ai-agent-lab"},
+            "subjects": [{"kind": "ServiceAccount", "name": "ai-agent", "namespace": "ai-agent"}]})
+    except ApiException as e:
+        if e.status != 409:
+            raise
+    review = {"apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview", "spec": {
+        "resourceAttributes": {"namespace": a.name, "verb": "create", "resource": "secrets"}}}
+    for _ in range(15):  # new permissions take a moment to apply
+        if kube.request("POST", "apis/authorization.k8s.io/v1/selfsubjectaccessreviews", review)["status"]["allowed"]:
+            return f"Namespace/{a.name}: ready"
+        time.sleep(1)
+    raise Refused(f"namespace '{a.name}' exists but the agent did not get access to it.")
+
+
+def _delete_lab_namespace(a: DeleteLabNamespace, ctx: Context) -> str:
+    _check_lab(a.name)
+    live = _live_namespace(a.name)
+    if live is None:
+        raise Refused(f"namespace '{a.name}' does not exist.")
+    _check_labelled(a.name, live)
+    ctx.warnings.append("Deletes everything in this namespace.")
+    kube.request("DELETE", f"api/v1/namespaces/{a.name}", dry_run=ctx.dry_run)
+    if not ctx.dry_run:
+        deadline = time.monotonic() + 120
+        while _live_namespace(a.name):
+            if time.monotonic() > deadline:
+                raise Refused(f"namespace '{a.name}' is still terminating after 120s.")
+            time.sleep(2)
+    ctx.deleted.add(("Namespace", a.name, a.name))
+    return f"Namespace/{a.name}: deleted"
+
+
+def _helm_install(a: HelmInstall, ctx: Context) -> str:
+    _check_lab(a.namespace)
+    with tempfile.TemporaryDirectory() as root:
+        chart = helm.write_chart(root, a.chart_name, a.chart_version, a.app_version, a.templates, a.values)
+        objects = helm.render(chart, a.release, a.namespace)
+        if not objects:
+            raise Refused("the chart renders no objects.")
+        for obj in objects:
+            kind, meta = obj.get("kind"), obj.get("metadata") or {}
+            if kind not in kube.WRITABLE_KINDS or obj.get("apiVersion") != kube.WRITABLE_KINDS[kind][0].split("/", 1)[1]:
+                raise Refused(f"the chart contains {obj.get('apiVersion')} {kind}, which cannot be written.")
+            if not meta.get("name") or meta.get("namespace", a.namespace) != a.namespace:
+                raise Refused(f"{kind} in the chart needs a name and must not set another namespace.")
+        if ctx.dry_run:
+            for obj in objects:
+                _warn_secrets(ctx, obj, None)
+            if ("Namespace", a.namespace, a.namespace) in ctx.created:
+                ctx.warnings.append(NEW_NAMESPACE)
+            else:
+                for obj in objects:
+                    obj["metadata"]["namespace"] = a.namespace
+                    kube.request("PATCH", kube.object_path(obj["kind"], a.namespace, obj["metadata"]["name"]),
+                                 obj, "application/apply-patch+yaml", True,
+                                 {"fieldManager": kube.FIELD_MANAGER, "force": "true"})
+            ctx.created.update((o["kind"], a.namespace, o["metadata"]["name"]) for o in objects)
+            ctx.created.add(("Release", a.namespace, a.release))
+        else:
+            helm.run_helm("upgrade", "--install", a.release, chart, "-n", a.namespace)
+    return f"Release/{a.release}: installed in {a.namespace}"
+
+
+def _helm_uninstall(a: HelmUninstall, ctx: Context) -> str:
+    _check_lab(a.namespace)
+    if ctx.dry_run:
+        if ("Release", a.namespace, a.release) not in ctx.created:
+            helm.run_helm("status", a.release, "-n", a.namespace)
+    else:
+        helm.run_helm("uninstall", a.release, "-n", a.namespace)
+    return f"Release/{a.release}: uninstalled"
+
+
 WRITE_TOOLS: dict[str, tuple[type[Args], Callable[[Any, Context], str]]] = {
     "set_image": (SetImage, _set_image),
     "patch_resource": (PatchResource, _patch_resource),
@@ -261,6 +411,10 @@ WRITE_TOOLS: dict[str, tuple[type[Args], Callable[[Any, Context], str]]] = {
     "rollout_restart": (RolloutRestart, _rollout_restart),
     "restart_pod": (RestartPod, _restart_pod),
     "label_node": (LabelNode, _label_node),
+    "create_lab_namespace": (CreateLabNamespace, _create_lab_namespace),
+    "delete_lab_namespace": (DeleteLabNamespace, _delete_lab_namespace),
+    "helm_install": (HelmInstall, _helm_install),
+    "helm_uninstall": (HelmUninstall, _helm_uninstall),
 }
 
 

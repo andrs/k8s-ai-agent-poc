@@ -7,7 +7,7 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel, Field
 
 from ..infra.metrics import GRAPH_NODE_SECONDS, REMEDIATION_OUTCOMES
-from ..tools.guards import WRITABLE_NAMESPACES
+from ..tools.guards import LAB_PREFIX, WRITABLE_NAMESPACES
 from ..tools.write import check_plan, describe_write_tools, execute_plan
 from .loop import Run, run_loop
 from .state import MAX_ATTEMPTS, AgentState
@@ -19,7 +19,8 @@ Ground rules:
 - Events are history: they outlive the problem by about an hour. Confirm every claim against the live object.
 - Quote exact names, namespaces, error messages and exit codes. Say plainly when evidence is missing.
 - You cannot read Secrets, and values that look like credentials are shown as [REDACTED].
-- The agent can change workloads, Services, ConfigMaps, PVCs, Ingresses, NetworkPolicies and HPAs in these namespaces only: {', '.join(WRITABLE_NAMESPACES)}. It can also set node labels. Everything else is read-only.
+- The agent can change Pods, Deployments, StatefulSets, DaemonSets, Jobs, CronJobs, Services, ConfigMaps, PVCs, Ingresses, NetworkPolicies and HPAs in these namespaces only: {', '.join(WRITABLE_NAMESPACES)}, and lab namespaces named {LAB_PREFIX}*. It can also set node labels. Everything else is read-only.
+- For practice labs (such as CKA exercises) the agent can create and delete {LAB_PREFIX}* namespaces and install or uninstall Helm releases in them. If the user asks for a lab with other namespace names, use {LAB_PREFIX} names and say so. Set the scenario up, including any fault it needs, but do not solve it.
 - Call several read tools at once when they do not depend on each other.
 - Write for a reader who cannot see the tool output: short, plain Markdown, no headings."""
 

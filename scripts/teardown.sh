@@ -11,7 +11,7 @@ for arg in "$@"; do
     *) echo "usage: $0 [--yes] [--network]" >&2; exit 1 ;; esac
 done
 echo "This deletes from $(kubectl config current-context):"
-echo "  namespaces $NAMESPACE and $DEMO_NAMESPACE with all their data, agent RBAC and policies,"
+echo "  namespaces $NAMESPACE and $DEMO_NAMESPACE with all their data, all cka-* lab namespaces, agent RBAC and policies,"
 echo "  the 'type' label on node worker, and local-path storage if nothing else uses it"
 echo "and from AWS: ECR repositories $BACKEND_REPO and $FRONTEND_REPO, IAM role $NODE_ROLE."
 $NETWORK && echo "It also reverts the security group rules and CoreDNS, which breaks pod networking."
@@ -19,8 +19,9 @@ $YES || { read -rp "Type 'delete' to continue: " a; [ "$a" = delete ] || exit 1;
 
 kubectl delete rolebinding ai-agent-write -n default --ignore-not-found
 kubectl delete ns "$NAMESPACE" "$DEMO_NAMESPACE" --ignore-not-found --timeout=180s
-kubectl delete clusterrolebinding ai-agent-read --ignore-not-found
-kubectl delete clusterrole ai-agent-read ai-agent-write --ignore-not-found
+kubectl delete ns -l kubecheck/lab=true --ignore-not-found --timeout=180s
+kubectl delete clusterrolebinding ai-agent-read ai-agent-lab-setup --ignore-not-found
+kubectl delete clusterrole ai-agent-read ai-agent-write ai-agent-lab ai-agent-lab-setup --ignore-not-found
 kubectl delete -f "$ROOT/k8s/platform/admission-policy.yaml" --ignore-not-found
 kubectl label node worker type- >/dev/null
 

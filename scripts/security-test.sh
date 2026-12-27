@@ -9,7 +9,9 @@ can no  get secrets -A
 can no  list secrets -n ai-agent-demo
 can no  create secrets -n ai-agent-demo
 can no  create clusterrolebindings
-can no  create rolebindings -n ai-agent-demo
+can no  bind clusterroles/ai-agent-write
+can no  bind clusterroles/cluster-admin
+can no  patch namespaces
 can no  patch deployments -n kube-system
 can no  patch deployments -n ai-agent
 can no  create pods --subresource=exec -n ai-agent-demo
@@ -36,6 +38,16 @@ denied "reserved node label" "$(node '{"metadata":{"labels":{"node-role.kubernet
 for ok in "plain pod|$(pod "{$C}")" "plain node label|$(node '{"metadata":{"labels":{"team":"a"}}}')"; do
   if grep -qE "serverside-applied|patched" <<<"$ok"; then echo "PASS: allowed: ${ok%%|*}"; else echo "FAIL: ${ok}"; rc=1; fi
 done
+
+# Lab permissions must not work outside cka-* namespaces.
+lab() { if grep -q "ai-agent-labs.*denied" <<<"$2"; then echo "PASS: denied: $1"; else echo "FAIL: not denied: $1: $2"; rc=1; fi; }
+ns() { kubectl "${AS[@]}" create --dry-run=server -f - 2>&1 <<<"{\"apiVersion\":\"v1\",\"kind\":\"Namespace\",\"metadata\":{\"name\":\"$1\",\"labels\":$2}}"; }
+LAB='{"kubecheck/lab":"true","pod-security.kubernetes.io/enforce":"baseline"}'
+lab "namespace without the cka- prefix" "$(ns other "$LAB")"
+lab "lab namespace without its label"   "$(ns cka-sectest '{}')"
+lab "deleting a non-lab namespace"      "$(kubectl "${AS[@]}" delete ns ai-agent-demo --dry-run=server 2>&1)"
+lab "role binding outside a lab"        "$(kubectl "${AS[@]}" -n ai-agent-demo create rolebinding t --clusterrole=ai-agent-lab --serviceaccount=ai-agent:ai-agent --dry-run=server 2>&1)"
+if grep -q "created" <<<"$(ns cka-sectest "$LAB")"; then echo "PASS: allowed: lab namespace"; else echo "FAIL: lab namespace refused"; rc=1; fi
 
 # Pods outside ai-agent must not reach the node role; other pods must not reach the agent.
 kubectl -n default run ai-agent-nettest --image=public.ecr.aws/docker/library/busybox:1.36 --restart=Never \
