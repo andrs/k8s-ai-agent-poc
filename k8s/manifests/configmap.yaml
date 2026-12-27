@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: ai-agent-config, namespace: ai-agent}
+data:
+  AWS_REGION: eu-west-1
+  MODEL_ID: eu.anthropic.claude-opus-5-5
+  MODEL_EFFORT: medium          # low | medium | high | xhigh | max
+  # USD per 1M tokens: AWS Pricing API, eu-west-1, EU profile, December 2026
+  MODEL_PRICE_INPUT_PER_1M: "4.40"
+  MODEL_PRICE_OUTPUT_PER_1M: "22.00"
+  MODEL_PRICE_CACHE_READ_PER_1M: "0.22"
+  MODEL_PRICE_CACHE_WRITE_PER_1M: "5.50"
+  WRITABLE_NAMESPACES: default,ai-agent-demo
+  MAX_REMEDIATION_ATTEMPTS: "3"
+  LOG_LEVEL: INFO

@@ -1,0 +1,55 @@
+apiVersion: v1
+kind: Service
+metadata: {name: ai-agent-postgres, namespace: ai-agent}
+spec:
+  clusterIP: None
+  selector: {app: ai-agent-postgres}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: ai-agent-postgres, namespace: ai-agent}
+spec:
+  serviceName: ai-agent-postgres
+  replicas: 1
+  selector: {matchLabels: {app: ai-agent-postgres}}
+  template:
+    metadata: {labels: {app: ai-agent-postgres}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: postgres
+          image: public.ecr.aws/docker/library/postgres:16-bookworm
+          ports: [{containerPort: 5432}]
+          env:
+            - {name: POSTGRES_USER, value: ai_agent}
+            - {name: POSTGRES_DB, value: ai_agent}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: ai-agent-db, key: password}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          readinessProbe:
+            exec: {command: [pg_isready, -h, 127.0.0.1, -U, ai_agent]}
+            periodSeconds: 5
+          livenessProbe:
+            exec: {command: [pg_isready, -h, 127.0.0.1, -U, ai_agent]}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path
+        resources: {requests: {storage: 5Gi}}

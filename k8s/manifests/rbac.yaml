@@ -1,0 +1,69 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: ai-agent, namespace: ai-agent}
+---
+# Cluster-wide read. Secrets are deliberately absent.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: ai-agent-read}
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, pods/status, services, configmaps, nodes, persistentvolumeclaims,
+                persistentvolumes, namespaces, events, serviceaccounts, endpoints, resourcequotas,
+                limitranges, replicationcontrollers, podtemplates]
+    verbs: [get, list, watch]
+  - apiGroups: [apps, batch, autoscaling, policy, networking.k8s.io, storage.k8s.io, scheduling.k8s.io,
+                rbac.authorization.k8s.io, apiextensions.k8s.io, discovery.k8s.io, events.k8s.io,
+                metrics.k8s.io, admissionregistration.k8s.io, apiregistration.k8s.io,
+                coordination.k8s.io, node.k8s.io, cilium.io]
+    resources: ["*"]
+    verbs: [get, list, watch]
+  - apiGroups: [authorization.k8s.io]
+    resources: [subjectaccessreviews]
+    verbs: [create]
+  # Limited to non-reserved labels by the ai-agent-guardrails admission policy.
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: ai-agent-read}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ai-agent-read}
+subjects: [{kind: ServiceAccount, name: ai-agent, namespace: ai-agent}]
+---
+# Write access, granted per namespace by the RoleBindings below. Keep in step with
+# WRITABLE_KINDS in agent-backend/app/tools/kube.py.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: ai-agent-write}
+rules:
+  - apiGroups: [""]
+    resources: [pods, services, configmaps, persistentvolumeclaims]
+    verbs: [create, patch, delete]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [create, patch, delete]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [create, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, networkpolicies]
+    verbs: [create, patch, delete]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [create, patch, delete]
+---
+# To let the agent fix things in another namespace, copy one RoleBinding and add the namespace to
+# WRITABLE_NAMESPACES in configmap.yaml.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: ai-agent-write, namespace: default}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ai-agent-write}
+subjects: [{kind: ServiceAccount, name: ai-agent, namespace: ai-agent}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: ai-agent-write, namespace: ai-agent-demo}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ai-agent-write}
+subjects: [{kind: ServiceAccount, name: ai-agent, namespace: ai-agent}]

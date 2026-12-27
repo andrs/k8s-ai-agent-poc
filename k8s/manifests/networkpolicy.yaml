@@ -1,0 +1,63 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: ai-agent}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-dns, namespace: ai-agent}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+---
+# AWS APIs (443), the Kubernetes API (6443 behind its Service) and node role credentials.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-cloud-apis, namespace: ai-agent}
+spec:
+  podSelector:
+    matchExpressions: [{key: app, operator: In, values: [ai-agent-backend, ecr-refresh]}]
+  policyTypes: [Egress]
+  egress:
+    - ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]
+    - to: [{ipBlock: {cidr: 169.254.169.254/32}}]
+      ports: [{port: 80, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: backend, namespace: ai-agent}
+spec:
+  podSelector: {matchLabels: {app: ai-agent-backend}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: ai-agent-frontend}}}]
+      ports: [{port: 8000, protocol: TCP}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: ai-agent-postgres}}}]
+      ports: [{port: 5432, protocol: TCP}]
+---
+# No pod may call the UI: it has no login. kubectl port-forward still works.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: frontend, namespace: ai-agent}
+spec:
+  podSelector: {matchLabels: {app: ai-agent-frontend}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: ai-agent-backend}}}]
+      ports: [{port: 8000, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: postgres, namespace: ai-agent}
+spec:
+  podSelector: {matchLabels: {app: ai-agent-postgres}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: ai-agent-backend}}}]
+      ports: [{port: 5432, protocol: TCP}]

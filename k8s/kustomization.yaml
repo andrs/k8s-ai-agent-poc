@@ -1,0 +1,13 @@
+# Apply with scripts/deploy.sh, which creates the Secrets and fills in REGISTRY and TAG.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - platform/admission-policy.yaml
+  - manifests/namespaces.yaml
+  - manifests/rbac.yaml
+  - manifests/configmap.yaml
+  - manifests/networkpolicy.yaml
+  - manifests/postgres.yaml
+  - manifests/backend.yaml
+  - manifests/frontend.yaml
+  - manifests/ecr-refresh.yaml

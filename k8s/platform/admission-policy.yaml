@@ -1,0 +1,79 @@
+# API-server-enforced limits on what the agent may write, whatever its own code does.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: ai-agent-guardrails
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods", "nodes"]
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments", "statefulsets", "daemonsets"]
+      - apiGroups: ["batch"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["jobs", "cronjobs"]
+  matchConditions:
+    - name: only-the-agent
+      expression: request.userInfo.username == "system:serviceaccount:ai-agent:ai-agent"
+  variables:
+    - name: isNode
+      expression: request.resource.resource == "nodes"
+    - name: pod
+      expression: >-
+        variables.isNode ? dyn({"containers": []}) :
+        request.resource.resource == "pods" ? dyn(object).spec :
+        request.resource.resource == "cronjobs" ? dyn(object).spec.jobTemplate.spec.template.spec :
+        dyn(object).spec.template.spec
+    - name: oldServiceAccount
+      expression: >-
+        variables.isNode || oldObject == null ? "default" :
+        request.resource.resource == "pods" ? dyn(oldObject).spec.?serviceAccountName.orValue("default") :
+        request.resource.resource == "cronjobs" ? dyn(oldObject).spec.jobTemplate.spec.template.spec.?serviceAccountName.orValue("default") :
+        dyn(oldObject).spec.template.spec.?serviceAccountName.orValue("default")
+    - name: containers
+      expression: >-
+        variables.pod.containers + variables.pod.?initContainers.orValue([])
+        + variables.pod.?ephemeralContainers.orValue([])
+    - name: labels
+      expression: 'variables.isNode ? dyn(object).metadata.?labels.orValue({}) : dyn({})'
+    - name: oldLabels
+      expression: 'variables.isNode ? dyn(oldObject).metadata.?labels.orValue({}) : dyn({})'
+  validations:
+    - expression: >-
+        !variables.isNode || (dyn(object).spec == dyn(oldObject).spec
+        && dyn(object).metadata.?annotations.orValue({}) == dyn(oldObject).metadata.?annotations.orValue({}))
+      message: The agent may only change labels on nodes.
+    - expression: >-
+        variables.labels.all(k, !(k.contains("kubernetes.io/") || k.contains("k8s.io/"))
+          || (k in variables.oldLabels && variables.oldLabels[k] == variables.labels[k]))
+        && variables.oldLabels.all(k, !(k.contains("kubernetes.io/") || k.contains("k8s.io/")) || k in variables.labels)
+      message: The agent may not change kubernetes.io or k8s.io node labels.
+    - expression: >-
+        !variables.pod.?hostNetwork.orValue(false) && !variables.pod.?hostPID.orValue(false)
+        && !variables.pod.?hostIPC.orValue(false)
+      message: The agent may not write workloads that use host namespaces.
+    - expression: variables.pod.?volumes.orValue([]).all(v, !has(v.hostPath))
+      message: The agent may not write workloads that mount hostPath volumes.
+    - expression: >-
+        variables.containers.all(c, !c.?securityContext.?privileged.orValue(false)
+        && c.?securityContext.?capabilities.?add.orValue([]).size() == 0)
+      message: The agent may not write privileged containers or add capabilities.
+    - expression: >-
+        variables.pod.?serviceAccountName.orValue("default") in ["", "default"]
+        || variables.pod.?serviceAccountName.orValue("default") == variables.oldServiceAccount
+      message: The agent may not assign a service account to a workload.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: ai-agent-guardrails
+spec:
+  policyName: ai-agent-guardrails
+  validationActions: ["Deny"]

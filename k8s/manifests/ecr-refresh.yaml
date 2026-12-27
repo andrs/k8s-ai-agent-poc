@@ -1,0 +1,57 @@
+# ECR logins last 12 hours, so renew the pull secret every 8.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: ecr-refresh, namespace: ai-agent}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: ecr-refresh, namespace: ai-agent}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [ai-agent-registry]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: ecr-refresh, namespace: ai-agent}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: ecr-refresh}
+subjects: [{kind: ServiceAccount, name: ecr-refresh, namespace: ai-agent}]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: ecr-refresh, namespace: ai-agent}
+spec:
+  schedule: "17 */8 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 4
+      activeDeadlineSeconds: 300
+      template:
+        metadata: {labels: {app: ecr-refresh}}
+        spec:
+          serviceAccountName: ecr-refresh
+          restartPolicy: Never
+          imagePullSecrets: [{name: ai-agent-registry}]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: refresh
+              image: REGISTRY/ai-agent-backend:TAG
+              command: [python, -m, app.ecr_refresh]
+              env:
+                - {name: AWS_REGION, value: eu-west-1}
+                - {name: NAMESPACE, value: ai-agent}
+                - {name: PULL_SECRET, value: ai-agent-registry}
+              resources:
+                requests: {cpu: 50m, memory: 96Mi}
+                limits: {memory: 256Mi}
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}

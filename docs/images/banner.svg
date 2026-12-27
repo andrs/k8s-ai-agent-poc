@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-label="KubeCheck: the Kubernetes AI agent that asks before it acts" font-family="'Segoe UI',Helvetica,Arial,sans-serif">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14233a"/><stop offset="1" stop-color="#2f6fb0"/></linearGradient></defs>
+  <rect width="1200" height="300" rx="20" fill="url(#g)"/>
+  <g transform="translate(150 150)" fill="none" stroke="#fff" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M0-82 71-41V41L0 82-71 41V-41Z" stroke-width="7"/>
+    <path d="M-32 2-9 26 35-22" stroke="#7fe0b0" stroke-width="13"/>
+  </g>
+  <text x="270" y="128" fill="#fff" font-size="66" font-weight="700">KubeCheck</text>
+  <text x="272" y="174" fill="#d5e4f5" font-size="27">The Kubernetes AI agent that asks before it acts</text>
+  <g font-size="19" font-weight="600" text-anchor="middle">
+    <g fill="#fff" fill-opacity=".14"><rect x="272" y="206" width="140" height="42" rx="21"/><rect x="442" y="206" width="140" height="42" rx="21"/><rect x="782" y="206" width="140" height="42" rx="21"/><rect x="952" y="206" width="140" height="42" rx="21"/></g>
+    <rect x="612" y="206" width="140" height="42" rx="21" fill="#7fe0b0"/>
+    <g fill="#fff"><text x="342" y="233">Diagnose</text><text x="512" y="233">Propose</text><text x="852" y="233">Apply</text><text x="1022" y="233">Verify</text></g>
+    <text x="682" y="233" fill="#14233a">You approve</text>
+  </g>
+  <g stroke="#d5e4f5" stroke-width="3" stroke-linecap="round"><path d="M419 227h16M589 227h16M759 227h16M929 227h16"/></g>
+</svg>
