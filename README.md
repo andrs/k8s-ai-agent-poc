@@ -289,6 +289,7 @@ k8s-ai-agent-poc/
 │   ├── manifests/             Workloads, RBAC and network policies
 │   └── platform/              Storage, admission and metadata policies
 ├── 🔧 scripts/                Set up, build, deploy, test and tear down
+├── 🧭 strategy/               Notes on Bedrock access, networking and Kustomize (Spanish)
 ├── 🖼️ docs/images/            Images used in this README
 └── 🧪 test-ai-agent.md        Testing guide
 ```
