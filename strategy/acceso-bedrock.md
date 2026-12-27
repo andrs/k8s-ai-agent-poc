@@ -272,6 +272,113 @@ aws cloudtrail lookup-events --region eu-west-1 --max-results 5 \
   --query 'Events[].CloudTrailEvent' --output text
 ```
 
+### 9.1 Llamadas al modelo en CloudWatch
+
+Muestra las llamadas de las últimas 24 horas, agrupadas por hora. Solo lee datos y necesita permiso `cloudwatch:GetMetricStatistics`.
+
+```bash
+aws cloudwatch get-metric-statistics --region eu-west-1 \
+  --namespace AWS/Bedrock --metric-name Invocations \
+  --dimensions Name=ModelId,Value=eu.anthropic.claude-opus-5-5 \
+  --start-time "$(date -u -d '24 hours ago' +%FT%TZ)" --end-time "$(date -u +%FT%TZ)" \
+  --period 3600 --statistics Sum \
+  --query 'sort_by(Datapoints,&Timestamp)[].[Timestamp,Sum]' --output table
+```
+
+- Cuenta **todas** las llamadas de la cuenta a ese perfil de inferencia en `eu-west-1`, no solo las del agente.
+- Sin filas significa que no hubo llamadas en ese periodo.
+- En la consola: CloudWatch → Métricas → `AWS/Bedrock`, región `eu-west-1`.
+- Para ver tokens, cambia `Invocations` por `InputTokenCount` u `OutputTokenCount`.
+
+### 9.2 Cómo interpretar las invocaciones
+
+Una **invocación** es **una llamada del agente al modelo**: el backend envía texto y Claude responde. **No equivale a una pregunta del usuario.**
+
+**Ejemplo de salida** (27 de diciembre, con `--output json`):
+
+```json
+{
+  "Label": "Invocations",
+  "Datapoints": [
+    {"Timestamp": "2026-12-27T09:56:00Z", "Sum": 69.0, "Unit": "Count"},
+    {"Timestamp": "2026-12-27T08:56:00Z", "Sum": 58.0, "Unit": "Count"},
+    {"Timestamp": "2026-12-27T10:56:00Z", "Sum": 20.0, "Unit": "Count"}
+  ]
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `Timestamp` | **Inicio** del bloque de tiempo, en UTC |
+| `Sum` | Llamadas en ese bloque |
+| `--period 3600` | Tamaño del bloque: una hora |
+
+| Bloque (UTC) | Llamadas |
+|---|---|
+| 08:56 – 09:56 | 58 |
+| 09:56 – 10:56 | 69 |
+| 10:56 – 11:56 | 20 |
+| **Total** | **147** |
+
+- AWS no devuelve los datos ordenados.
+- Las horas sin llamadas no aparecen.
+- Los bloques se cuentan desde `--start-time`. Si repites el comando más tarde, el reparto por bloques puede cambiar. Unos minutos antes, las mismas 147 llamadas salían como 36, 91 y 20.
+
+#### Ejemplo: por qué una pregunta son varias llamadas
+
+El agente trabaja en bucle. Para *«el pod web-pod no arranca»*, el recorrido podría ser:
+
+```text
+ Llamada 1  Claude pide el estado del pod      ──► el agente lo lee
+ Llamada 2  Claude pide los eventos            ──► el agente los lee
+ Llamada 3  Claude entrega el diagnóstico
+ Llamada 4  Claude prepara el plan             ──► tú apruebas y el agente lo ejecuta (sin modelo)
+ Llamada 5  Claude vuelve a leer el pod        ──► el agente lo lee
+ Llamada 6  Claude confirma que funciona
+```
+
+El número real depende de cuánto tenga que investigar (máximo 20 turnos por fase).
+
+Medición real desde el último reinicio del backend, con 20 llamadas:
+
+| Fase | Veces | Llamadas |
+|---|---|---|
+| Diagnóstico | 4 | 11 |
+| Plan | 2 | 4 |
+| Verificación | 2 | 5 |
+
+#### Ejemplo: tokens y coste
+
+El coste depende de los **tokens**, no del número de llamadas. Para ver el total de las últimas 24 horas:
+
+```bash
+for m in Invocations InputTokenCount OutputTokenCount CacheReadInputTokenCount CacheWriteInputTokenCount; do
+  echo "$m: $(aws cloudwatch get-metric-statistics --region eu-west-1 --namespace AWS/Bedrock \
+    --metric-name "$m" --dimensions Name=ModelId,Value=eu.anthropic.claude-opus-5-5 \
+    --start-time "$(date -u -d '24 hours ago' +%FT%TZ)" --end-time "$(date -u +%FT%TZ)" \
+    --period 86400 --statistics Sum --query 'sum(Datapoints[].Sum)' --output text)"
+done
+```
+
+Resultado del 27 de diciembre, con los precios de `k8s/manifests/configmap.yaml` (USD por millón de tokens):
+
+| Métrica | Qué es | Tokens | Precio | Coste estimado |
+|---|---|---|---|---|
+| `InputTokenCount` | Entrada sin caché | 440 | 4,40 | 0,00 $ |
+| `OutputTokenCount` | Respuesta del modelo | 53.846 | 22,00 | 1,18 $ |
+| `CacheReadInputTokenCount` | Entrada reutilizada de la caché | 1.528.259 | 0,22 | 0,34 $ |
+| `CacheWriteInputTokenCount` | Entrada guardada en la caché | 449.355 | 5,50 | 2,47 $ |
+| **Total** | | | | **3,99 $** |
+
+Son unos 0,03 $ por llamada de media. Es una estimación: la cifra que vale es la de la factura de AWS.
+
+> 💡 Casi toda la entrada pasa por la caché de prompts. Leerla cuesta 20 veces menos que enviarla sin caché.
+
+#### Lo que no dicen estas métricas
+
+- **Quién llamó:** incluyen todo lo que use ese modelo en la cuenta y región. Para saberlo, usa CloudTrail (comando anterior a 9.1).
+- **Qué se preguntó:** el texto no se guarda en CloudWatch.
+
 ## 10. Comprobar que funciona
 
 **Identidad del pod**
