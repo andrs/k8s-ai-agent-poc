@@ -6,6 +6,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REGISTRY="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.${AWS_REGION}.amazonaws.com"
 
 kubectl apply -f "$ROOT/k8s/platform/local-path-storage.yaml" -f "$ROOT/k8s/manifests/namespaces.yaml"
+kubectl apply -f "$ROOT/k8s/platform/metrics-server.yaml"
 
 if ! kubectl -n "$NAMESPACE" get secret ai-agent-db >/dev/null 2>&1; then
   # Piped through stdin so the password never appears in a process list or file.
