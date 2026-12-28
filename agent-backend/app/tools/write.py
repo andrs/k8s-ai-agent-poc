@@ -44,7 +44,8 @@ class SetImage(Namespaced):
 class PatchResource(Namespaced):
     """Strategic merge patch, starting at the object root (e.g. {"spec": {...}}). Containers merge by
     name; set a field to null to remove it, or use {"name": "x", "$patch": "delete"} to remove a list
-    item. Most Pod spec fields are immutable: patch the owner, or delete and re-apply."""
+    item. Gateway and HTTPRoute take a JSON merge patch instead: a list in the patch replaces the whole list.
+    Most Pod spec fields are immutable: patch the owner, or delete and re-apply."""
     kind: WritableKind
     name: str
     patch: dict[str, Any]
@@ -162,7 +163,8 @@ def _patch(ctx: Context, kind: str, namespace: str, name: str, patch: dict) -> N
     if _existing(ctx, kind, namespace, name) is None:
         return
     kube.request("PATCH", kube.object_path(kind, namespace, name), patch,
-                 "application/strategic-merge-patch+json", ctx.dry_run, {"fieldManager": kube.FIELD_MANAGER})
+                 f"application/{'merge' if kind in kube.MERGE_PATCH_KINDS else 'strategic-merge'}-patch+json",
+                 ctx.dry_run, {"fieldManager": kube.FIELD_MANAGER})
 
 
 def _warn_secrets(ctx: Context, new: dict, old: dict | None) -> None:

@@ -72,7 +72,7 @@ This:
 ./scripts/build-push.sh
 ```
 
-Runs the unit tests (70 passed), then builds both images and pushes them to ECR with tag `v1.5.1`.
+Runs the unit tests (70 passed), then builds both images and pushes them to ECR with tag `v1.6.0`.
 
 ECR tags are immutable. To build a new version, raise `IMAGE_TAG` in `scripts/config.env` first.
 

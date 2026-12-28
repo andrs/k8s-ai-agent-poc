@@ -19,6 +19,7 @@ class FakeCluster:
         self.objects, self.writes, self.nodes, self.deny = {}, [], {"worker": {}}, None
 
         self.namespaces = {}
+        self.patch_types = []
 
     def add(self, kind, namespace, name, **body):
         meta = {"name": name, "uid": f"uid-{name}", **body.pop("metadata", {})}
@@ -50,6 +51,8 @@ class FakeCluster:
         if name is None:
             return {"items": [o for (k, ns, _), o in self.objects.items() if (k, ns) == (kind, namespace)]}
         key = (kind, namespace, name)
+        if method == "PATCH":
+            self.patch_types.append(content_type)
         if method != "GET" and not dry_run:
             self.writes.append((method, kind, name))
         if content_type == "application/apply-patch+yaml":

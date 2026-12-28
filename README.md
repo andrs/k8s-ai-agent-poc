@@ -207,7 +207,7 @@ kubectl -n ai-agent rollout restart deploy/ai-agent-backend
 
 ### 🎓 Practice labs
 
-The agent can create `cka-*` namespaces and install Helm releases in them, always after your approval. Inside them it can also create ServiceAccounts, Roles and RoleBindings for RBAC exercises, limited to permissions it holds itself. For example: *"Set up a CKA lab with four Helm releases in different namespaces, one of them using kodekloud/click-counter:latest."* Ask it to delete the lab when you finish.
+The agent can create `cka-*` namespaces and install Helm releases in them, always after your approval. Inside them it can also create Gateways and HTTPRoutes (the Gateway API CRDs must be installed), ServiceAccounts, Roles and RoleBindings for RBAC exercises, limited to permissions it holds itself. For example: *"Set up a CKA lab with four Helm releases in different namespaces, one of them using kodekloud/click-counter:latest."* Ask it to delete the lab when you finish.
 
 ### 🗝️ Credentials
 

@@ -107,7 +107,7 @@ En total, 1,03 $ en 20 llamadas al modelo. Los dos arreglos funcionaron al prime
 |---|---|---|
 | Todo el clúster | Casi todo, incluidos logs y ConfigMaps. **No** Secrets | Etiquetas de nodos no reservadas |
 | `default` y `ai-agent-demo` | Igual | Workloads, Services, ConfigMaps, PVCs, Ingresses, NetworkPolicies y HPAs |
-| `cka-*` de laboratorio | Igual, más las releases de Helm | Lo anterior, más Helm, ServiceAccounts, Roles y RoleBindings. Puede crear y borrar el namespace (ver 4.1) |
+| `cka-*` de laboratorio | Igual, más las releases de Helm | Lo anterior, más Helm, Gateways, HTTPRoutes, ServiceAccounts, Roles y RoleBindings. Puede crear y borrar el namespace (ver 4.1) |
 | `ai-agent` | Igual | Nada: no puede modificarse a sí mismo |
 
 ### 4.1 Permisos en los namespaces `cka-*` (v1.5.0)
@@ -119,6 +119,7 @@ Un namespace es de laboratorio si **su nombre empieza por `cka-`** y tiene la et
 | Pods, Services, ConfigMaps, PVCs | Crear, modificar, borrar | |
 | Deployments, StatefulSets, DaemonSets, Jobs, CronJobs | Crear, modificar, borrar | Sin contenedores privilegiados ni acceso al nodo |
 | Ingresses, NetworkPolicies, HPAs | Crear, modificar, borrar | |
+| Gateways, HTTPRoutes (v1.6.0) | Crear, modificar, borrar | Solo en laboratorios |
 | ServiceAccounts | Crear, modificar, borrar | |
 | Roles | Crear, modificar, borrar | Solo con permisos que el agente ya tiene ahí |
 | RoleBindings | Crear, modificar, borrar | Solo hacia un Role (ver abajo). No puede tocar `ai-agent-lab` con sus herramientas |

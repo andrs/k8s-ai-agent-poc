@@ -102,3 +102,27 @@ def test_rbac_exercise_in_a_lab(cluster):
 def test_rbac_refused(cluster, action, message):
     _, errors = check_plan([action])
     assert len(errors) == 1 and message in errors[0] and cluster.writes == []
+
+
+ROUTE = """apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: web}
+spec: {parentRefs: [{name: web}]}
+"""
+
+
+def test_gateway_api_in_a_lab(cluster):
+    gateway = "apiVersion: gateway.networking.k8s.io/v1\nkind: Gateway\nmetadata: {name: web}\nspec: {gatewayClassName: nginx}"
+    plan = [apply(gateway), apply(ROUTE)]
+    assert check_plan(plan)[1] == []
+    assert all(r["ok"] for r in execute_plan(plan, lambda r: None, lambda: False))
+    assert [w[1] for w in cluster.writes] == ["Gateway", "HTTPRoute"]
+    cluster.patch_types.clear()
+    patch = {"tool": "patch_resource", "args": {"namespace": "cka-one", "kind": "HTTPRoute", "name": "web",
+                                                "patch": {"spec": {"hostnames": ["a.example"]}}}}
+    assert check_plan([patch])[1] == [] and cluster.patch_types == ["application/merge-patch+json"]
+
+
+def test_gateway_api_refused_outside_labs(cluster):
+    _, errors = check_plan([apply(ROUTE, "demo")])
+    assert len(errors) == 1 and "only be written in cka-" in errors[0] and cluster.writes == []
